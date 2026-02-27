@@ -1,0 +1,26 @@
+# 编译产物
+webchat-for-picoclaw
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# 测试文件
+*.test
+*.out
+
+# Go 工作区
+go.work
+
+# 会话数据
+*.json
+
+# 日志
+*.log
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+*.swo

@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebChat for PicoClaw</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&display=swap');
+
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        @keyframes blink { 0%, 80%, 100% { opacity: 0.2; } 40% { opacity: 1; } }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --bg: #f7f6f3;
+            --text: #1a1916;
+            --text-dim: #9a9690;
+            --border: #e8e6e0;
+            --msg-user: #1a1916;
+            --msg-assistant: #ffffff;
+            --accent: #d4522a;
+            --content-max: 960px;
+            --line-max: 1008px;
+            --side-padding: 24px;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+        }
+
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 隐藏滚动条 */
+        ::-webkit-scrollbar { width: 0; background: transparent; }
+        .chat { scrollbar-width: none; }
+
+        /* ==================== Header ==================== */
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(247, 246, 243, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 16px var(--side-padding);
+            z-index: 100;
+        }
+
+        .header-line {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: calc(100% - var(--side-padding) * 2);
+            max-width: var(--line-max);
+            height: 1px;
+            background: rgba(232, 230, 224, 0.8);
+        }
+
+        .title {
+            font-family: 'DM Mono', monospace;
+            font-size: 13px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-dim);
+            transition: background 0.3s;
+        }
+
+        .status.streaming { 
+            background: var(--accent); 
+            animation: pulse 1.5s ease infinite; 
+        }
+
+        /* ==================== Chat ==================== */
+        .chat {
+            flex: 1;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: 90px var(--side-padding) 100px var(--side-padding);
+            width: 100%;
+            max-width: var(--content-max);
+            margin: 0 auto;
+        }
+
+        .empty {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: var(--text-dim);
+            min-height: 60vh;
+        }
+
+        .empty .icon {
+            width: 40px;
+            height: 40px;
+            background: var(--accent);
+            border-radius: 50%;
+            margin-bottom: 16px;
+        }
+
+        .empty p { font-size: 14px; line-height: 1.6; }
+
+        /* Messages */
+        .msg-row {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            animation: fadeUp 0.2s ease;
+            margin-bottom: 20px;
+        }
+
+        .msg-row.user { align-items: flex-end; }
+        .msg-row.assistant { align-items: flex-start; }
+
+        .msg {
+            padding: 12px 16px;
+            border-radius: 20px;
+            max-width: 85%;
+            line-height: 1.65;
+            font-size: 14.5px;
+            word-wrap: break-word;
+            white-space: pre-wrap;
+        }
+
+        .msg.user {
+            background: var(--msg-user);
+            color: #fff;
+            border-bottom-right-radius: 8px;
+        }
+
+        .msg.assistant {
+            background: var(--msg-assistant);
+            border: 1px solid var(--border);
+            border-bottom-left-radius: 8px;
+        }
+
+        /* Markdown - 完整样式 */
+        .md { line-height: 1.7; }
+        
+        .md h1 { font-size: 1.6em; font-weight: 600; margin: 1em 0 0.5em; line-height: 1.3; }
+        .md h2 { font-size: 1.4em; font-weight: 600; margin: 0.9em 0 0.4em; line-height: 1.35; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+        .md h3 { font-size: 1.25em; font-weight: 600; margin: 0.8em 0 0.3em; line-height: 1.4; }
+        .md h4 { font-size: 1.1em; font-weight: 600; margin: 0.7em 0 0.2em; line-height: 1.45; }
+        .md h5 { font-size: 1em; font-weight: 600; margin: 0.6em 0 0.2em; }
+        .md h6 { font-size: 0.95em; font-weight: 600; margin: 0.5em 0 0.2em; color: var(--text-dim); }
+        
+        .md p { margin: 0.6em 0; }
+        .md p:first-child { margin-top: 0; }
+        .md p:last-child { margin-bottom: 0; }
+        
+        .md strong { font-weight: 600; }
+        .md em { font-style: italic; }
+        .md del { text-decoration: line-through; color: var(--text-dim); }
+        
+        .md code {
+            font-family: 'DM Mono', monospace;
+            font-size: 13px;
+            background: #f2f1ee;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+        
+        .md pre {
+            background: #1a1916;
+            border-radius: 8px;
+            padding: 16px;
+            margin: 1em 0;
+            overflow-x: auto;
+        }
+        .md pre code { 
+            background: transparent; 
+            padding: 0;
+            font-size: 12.5px;
+            line-height: 1.6;
+            color: #f7f6f3;
+        }
+        
+        .md ul, .md ol { margin: 0.6em 0; padding-left: 24px; }
+        .md li { margin: 5px 0; line-height: 1.6; }
+        .md li::marker { color: var(--text-dim); }
+        
+        .md blockquote {
+            border-left: 3px solid var(--accent);
+            padding-left: 14px;
+            margin: 0.8em 0;
+            color: var(--text-dim);
+            font-style: italic;
+            background: rgba(242, 241, 238, 0.5);
+            padding: 10px 14px;
+            border-radius: 0 6px 6px 0;
+        }
+        
+        .md hr { 
+            border: none; 
+            border-top: 1px solid var(--border); 
+            margin: 1.2em 0; 
+        }
+        
+        .md table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1em 0;
+            font-size: 13px;
+            display: block;
+            overflow-x: auto;
+        }
+        .md table thead {
+            display: table-header-group;
+        }
+        .md table tbody {
+            display: table-row-group;
+        }
+        .md th, .md td {
+            padding: 10px 14px;
+            border: 1px solid var(--border);
+            text-align: left;
+        }
+        .md th {
+            font-weight: 600;
+            background: #faf9f7;
+        }
+        .md tr:nth-child(even) td { background: #faf9f7; }
+        
+        .md a {
+            color: var(--accent);
+            text-decoration: none;
+            border-bottom: 1px solid var(--accent);
+        }
+        .md a:hover { opacity: 0.7; }
+        
+        .md img {
+            max-width: 100%;
+            border-radius: 8px;
+            margin: 0.8em 0;
+        }
+
+        /* Tools */
+        .tools {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 10px;
+            animation: fadeUp 0.15s ease;
+            width: 100%;
+        }
+
+        .tool {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #fff;
+            color: #6b6860;
+            font-family: 'DM Mono', monospace;
+            font-size: 11.5px;
+            padding: 5px 10px;
+            border-radius: 14px;
+            border: 1px solid var(--border);
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .tool:hover { 
+            background: #f7f6f3;
+            border-color: var(--text-dim);
+        }
+
+        .tool .dot { 
+            width: 6px; 
+            height: 6px; 
+            border-radius: 50%; 
+            flex-shrink: 0;
+        }
+
+        .tool .label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 280px;
+        }
+
+        /* Typing */
+        .typing {
+            display: inline-flex;
+            gap: 4px;
+            padding: 4px 0;
+        }
+
+        .typing span {
+            width: 5px;
+            height: 5px;
+            background: var(--text-dim);
+            border-radius: 50%;
+            animation: blink 1.2s ease infinite;
+        }
+
+        .typing span:nth-child(2) { animation-delay: 0.2s; }
+        .typing span:nth-child(3) { animation-delay: 0.4s; }
+
+        /* ==================== Input ==================== */
+        .input-area {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(247, 246, 243, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 16px var(--side-padding);
+            z-index: 100;
+        }
+
+        .input-line {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: calc(100% - var(--side-padding) * 2);
+            max-width: var(--line-max);
+            height: 1px;
+            background: rgba(232, 230, 224, 0.8);
+        }
+
+        .input-wrap {
+            max-width: var(--content-max);
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 10px 16px;
+            transition: border-color 0.2s;
+            min-height: 44px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .input-wrap:focus-within { border-color: var(--text-dim); }
+
+        #input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            font-family: 'DM Sans', sans-serif;
+            font-size: 14.5px;
+            color: var(--text);
+            resize: none;
+            max-height: 120px;
+            line-height: 1.5;
+            overflow-y: auto;
+            padding: 0;
+            margin: 0;
+        }
+
+        #input::placeholder { color: var(--text-dim); }
+        #input:disabled { opacity: 0.5; }
+
+        .btn-container {
+            width: 34px;
+            height: 34px;
+            flex-shrink: 0;
+            position: relative;
+        }
+
+        .btn {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: absolute;
+            top: 0;
+            left: 0;
+            transition: background 0.2s, opacity 0.2s;
+        }
+
+        .btn-send { background: var(--msg-user); color: #fff; opacity: 1; }
+        .btn-send:hover { background: var(--accent); }
+        .btn-send:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-send.hidden { opacity: 0; pointer-events: none; }
+
+        .btn-cancel { background: var(--accent); color: #fff; opacity: 0; pointer-events: none; }
+        .btn-cancel:hover { background: #b33e20; }
+        .btn-cancel.visible { opacity: 1; pointer-events: auto; }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <div class="title">
+            <span class="status" id="status"></span>
+            WebChat for PicoClaw
+        </div>
+        <div class="header-line"></div>
+    </div>
+
+    <!-- Chat -->
+    <div class="chat" id="chat">
+        <div class="empty" id="empty">
+            <div class="icon"></div>
+            <p>加载中...</p>
+        </div>
+    </div>
+
+    <!-- Input -->
+    <div class="input-area">
+        <div class="input-line"></div>
+        <div class="input-wrap">
+            <textarea id="input" placeholder="输入消息..." rows="1" disabled></textarea>
+            <div class="btn-container">
+                <button class="btn btn-send" id="sendBtn" disabled>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <line x1="12" y1="19" x2="12" y2="5"/>
+                        <polyline points="5 12 12 5 19 12"/>
+                    </svg>
+                </button>
+                <button class="btn btn-cancel" id="cancelBtn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 状态 ====================
+        let messages = [];
+        let isStreaming = false;
+        let currentStreamId = null;
+        let eventSource = null;
+
+        // DOM 缓存
+        const chat = document.getElementById('chat');
+        const empty = document.getElementById('empty');
+        const input = document.getElementById('input');
+        const sendBtn = document.getElementById('sendBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+
+        // ==================== 工具函数 ====================
+        const uid = () => Date.now() + '-' + Math.random().toString(36).slice(2);
+
+        const escape = (t) => { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+
+        // ==================== Markdown 渲染 ====================
+        const md = (text) => {
+            if (!text) return '';
+            
+            let h = escape(text);
+            
+            // 1. 代码块
+            h = h.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code class="language-$1">$2</code></pre>');
+            
+            // 2. 表格
+            h = h.replace(/^\|(.+)\|$/gm, function(match, content) {
+                const cells = content.split('|').map(c => c.trim());
+                const isSeparator = cells.every(c => /^:?-+:?$/.test(c));
+                if (isSeparator) return '<!--SEP-->';
+                return '<tr>' + cells.map(c => '<td>' + c + '</td>').join('') + '</tr>';
+            });
+            
+            // 处理表格，将分隔行转为表头
+            h = h.replace(/(<tr>.*<\/tr>\n?<!--SEP-->\n?<tr>.*<\/tr>)/g, function(match) {
+                return match.replace(/<!--SEP-->/, '').replace(/<tr>(.*?)<\/tr>\n?<tr>(.*?)<\/tr>/, '<thead><tr>$1</tr></thead><tbody><tr>$2</tr>');
+            });
+            h = h.replace(/<\/tr>\n?<tr>/g, '</tr><tr>');
+            h = h.replace(/(<thead>.*<\/thead>\n?<tbody>.*<\/tbody>|<tr>.*<\/tr>)/g, function(match) {
+                if (match.includes('<thead>')) return '<table>' + match + '</tbody></table>';
+                if (match.includes('<tr>')) return '<table><tbody>' + match + '</tbody></table>';
+                return match;
+            });
+            
+            // 3. 标题 h1-h6
+            h = h.replace(/^###### (.+)$/gm, '<h6>$1</h6>');
+            h = h.replace(/^##### (.+)$/gm, '<h5>$1</h5>');
+            h = h.replace(/^#### (.+)$/gm, '<h4>$1</h4>');
+            h = h.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+            h = h.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+            h = h.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+            
+            // 4. 引用
+            h = h.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
+            
+            // 5. 无序列表
+            h = h.replace(/^[\-\*\+] (.+)$/gm, '<li>$1</li>');
+            
+            // 6. 有序列表
+            h = h.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
+            
+            // 7. 包裹列表
+            h = h.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+            
+            // 8. 分割线
+            h = h.replace(/^---$/gm, '<hr>');
+            h = h.replace(/^\*\*\*$/gm, '<hr>');
+            h = h.replace(/^___$/gm, '<hr>');
+            
+            // 9. 行内代码
+            h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+            
+            // 10. 粗体
+            h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+            
+            // 11. 斜体
+            h = h.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+            
+            // 12. 删除线
+            h = h.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+            
+            // 13. 链接
+            h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+            
+            // 14. 图片
+            h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
+            
+            // 15. 换行
+            h = h.replace(/\n/g, '<br>');
+            
+            // 16. 清理表格中多余的 br
+            h = h.replace(/<table>/g, '<table>');
+            h = h.replace(/<\/table>/g, '</table>');
+            h = h.replace(/<tr>/g, '<tr>');
+            h = h.replace(/<\/tr>/g, '</tr>');
+            h = h.replace(/<th>/g, '<th>');
+            h = h.replace(/<\/th>/g, '</th>');
+            h = h.replace(/<td>/g, '<td>');
+            h = h.replace(/<\/td>/g, '</td>');
+            h = h.replace(/<thead>/g, '<thead>');
+            h = h.replace(/<\/thead>/g, '</thead>');
+            h = h.replace(/<tbody>/g, '<tbody>');
+            h = h.replace(/<\/tbody>/g, '</tbody>');
+            
+            return h;
+        };
+
+        const TOOL_COLORS = { 
+            web_search: '#4a90d9', 
+            web_fetch: '#5ba85a', 
+            exec: '#d4522a', 
+            read_file: '#e8a838', 
+            write_file: '#9b6fd4', 
+            list_dir: '#4db8b0', 
+            subagent: '#a36bd4'
+        };
+
+        const toolColor = (n) => TOOL_COLORS[n] || '#9a9690';
+
+        const toolLabel = (n, a) => {
+            if (!a || typeof a !== 'object') return n;
+            switch (n) {
+                case 'exec': return a.command ? 'exec: ' + a.command : 'exec';
+                case 'web_search': return a.query ? 'search: ' + a.query : 'web_search';
+                case 'web_fetch': 
+                    if (!a.url) return 'web_fetch';
+                    try { return 'fetch: ' + new URL(a.url).hostname; } catch(e){ return 'web_fetch'; }
+                case 'read_file': return a.path ? 'read: ' + a.path : 'read_file';
+                case 'write_file': return a.path ? 'write: ' + a.path : 'write_file';
+                case 'list_dir': return a.path ? 'ls: ' + a.path : 'list_dir';
+                case 'subagent': return a.task ? 'subagent: ' + a.task : 'subagent';
+                default: return n;
+            }
+        };
+
+        const copy = async (t) => { try { await navigator.clipboard.writeText(t); return true; } catch(e){ return false; } };
+
+        // ==================== 渲染 ====================
+        const scrollToBottom = () => { chat.scrollTop = chat.scrollHeight; };
+        const showEmpty = (show) => { empty.style.display = show ? 'flex' : 'none'; };
+
+        const setStatus = (streaming) => {
+            const status = document.getElementById('status');
+            status.className = 'status' + (streaming ? ' streaming' : '');
+        };
+
+        const setStreamingState = (streaming) => {
+            if (streaming) {
+                sendBtn.classList.add('hidden');
+                sendBtn.disabled = true;
+                cancelBtn.classList.add('visible');
+                input.disabled = true;
+            } else {
+                sendBtn.classList.remove('hidden');
+                cancelBtn.classList.remove('visible');
+                input.disabled = false;
+                input.focus();
+            }
+        };
+
+        const appendUserMessage = (text) => {
+            showEmpty(false);
+            const row = document.createElement('div');
+            row.className = 'msg-row user';
+            row.innerHTML = `<div class="msg user">${escape(text)}</div>`;
+            chat.appendChild(row);
+            scrollToBottom();
+        };
+
+        const createAssistantMessage = () => {
+            showEmpty(false);
+            const row = document.createElement('div');
+            row.className = 'msg-row assistant';
+            row.id = 'assistant-' + uid();
+            row.innerHTML = `<div class="msg assistant"><span class="typing"><span></span><span></span><span></span></span></div>`;
+            chat.appendChild(row);
+            scrollToBottom();
+            return row;
+        };
+
+        const updateAssistantMessage = (rowId, content, tools) => {
+            const row = document.getElementById(rowId);
+            if (!row) return;
+            const msgDiv = row.querySelector('.msg');
+            if (!msgDiv) return;
+
+            const existingTools = row.querySelector('.tools');
+            if (existingTools) existingTools.remove();
+            if (tools && tools.length > 0) {
+                const toolsDiv = document.createElement('div');
+                toolsDiv.className = 'tools';
+                toolsDiv.innerHTML = tools.map(t => 
+                    `<button class="tool" onclick="toolClick('${t.name}','${JSON.stringify(t.args||{}).replace(/'/g,"&apos;")}')">
+                        <span class="dot" style="background:${toolColor(t.name)}"></span>
+                        <span class="label">${escape(toolLabel(t.name, t.args))}</span>
+                    </button>`
+                ).join('');
+                row.insertBefore(toolsDiv, msgDiv);
+            }
+
+            if (content) {
+                msgDiv.className = 'msg assistant md';
+                msgDiv.innerHTML = md(content);
+            } else {
+                msgDiv.className = 'msg assistant';
+                msgDiv.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+            }
+            scrollToBottom();
+        };
+
+        const finishAssistantMessage = (rowId, content, tools) => {
+            updateAssistantMessage(rowId, content, tools);
+            const row = document.getElementById(rowId);
+            if (row) row.removeAttribute('id');
+        };
+
+        // ==================== 消息处理 ====================
+        const loadHistory = async () => {
+            try {
+                const res = await fetch('/session');
+                const data = await res.json();
+                messages = (data.messages || []).map(m => ({
+                    id: uid(), role: m.role, content: m.content, tools: m.tools || []
+                }));
+
+                chat.innerHTML = '';
+                if (messages.length === 0) {
+                    showEmpty(true);
+                    empty.innerHTML = '<div class="icon"></div><p>问我任何问题，我可以搜索信息、执行命令等。</p>';
+                } else {
+                    showEmpty(false);
+                    messages.forEach(m => {
+                        if (m.role === 'user') {
+                            appendUserMessage(m.content);
+                        } else {
+                            const row = document.createElement('div');
+                            row.className = 'msg-row assistant';
+                            const tools = m.tools?.length ? `<div class="tools">${m.tools.map(t => `<button class="tool"><span class="dot" style="background:${toolColor(t.name)}"></span><span class="label">${escape(toolLabel(t.name, t.args))}</span></button>`).join('')}</div>` : '';
+                            row.innerHTML = `${tools}<div class="msg assistant md">${md(m.content)}</div>`;
+                            chat.appendChild(row);
+                        }
+                    });
+                }
+            } catch(e) { console.error('Load failed:', e); }
+
+            input.disabled = false;
+            input.addEventListener('input', function() {
+                this.style.height = '24px';
+                this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+                sendBtn.disabled = !this.value.trim();
+            });
+            sendBtn.addEventListener('click', sendMessage);
+            cancelBtn.addEventListener('click', cancelStream);
+            input.focus();
+        };
+
+        const sendMessage = () => {
+            const text = input.value.trim();
+            if (!text || isStreaming) return;
+
+            appendUserMessage(text);
+            input.value = '';
+            input.style.height = '24px';
+            sendBtn.disabled = true;
+
+            isStreaming = true;
+            setStatus(true);
+            setStreamingState(true);
+
+            const row = createAssistantMessage();
+            const streamId = uid();
+            currentStreamId = streamId;
+
+            stream(`/chat/stream?message=${encodeURIComponent(text)}&streamId=${encodeURIComponent(streamId)}`, row.id);
+        };
+
+        const stream = (url, rowId) => {
+            if (eventSource) eventSource.close();
+            eventSource = new EventSource(url);
+            let tools = [];
+            let currentText = '';
+
+            eventSource.onmessage = (e) => {
+                try {
+                    const data = JSON.parse(e.data);
+                    if (data.type === 'chunk') {
+                        currentText = currentText ? currentText + '\n' + data.text : data.text;
+                        const row = document.getElementById(rowId);
+                        if (row) {
+                            const msgDiv = row.querySelector('.msg');
+                            msgDiv.className = 'msg assistant md';
+                            msgDiv.innerHTML = md(currentText);
+                            scrollToBottom();
+                        }
+                    } else if (data.type === 'tool') {
+                        tools.push({ name: data.name, args: data.args || {} });
+                        updateAssistantMessage(rowId, currentText, tools);
+                    } else if (data.type === 'done') {
+                        finishAssistantMessage(rowId, data.reply || currentText, tools);
+                        isStreaming = false;
+                        currentStreamId = null;
+                        eventSource?.close();
+                        eventSource = null;
+                        setStatus(false);
+                        setStreamingState(false);
+                    }
+                } catch(err) { console.error('Parse error:', err); }
+            };
+
+            eventSource.onerror = () => {
+                const row = document.getElementById(rowId);
+                if (row) {
+                    const msgDiv = row.querySelector('.msg');
+                    msgDiv.textContent = '连接错误。';
+                }
+                isStreaming = false;
+                eventSource?.close();
+                eventSource = null;
+                setStatus(false);
+                setStreamingState(false);
+            };
+        };
+
+        const cancelStream = () => {
+            if (currentStreamId) {
+                fetch('/chat/cancel', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ streamId: currentStreamId })
+                }).catch(()=>{});
+                currentStreamId = null;
+            }
+            eventSource?.close();
+            eventSource = null;
+            isStreaming = false;
+            setStatus(false);
+            setStreamingState(false);
+            const assistantRow = chat.querySelector('.msg-row.assistant:last-child');
+            if (assistantRow) assistantRow.remove();
+        };
+
+        const toolClick = (name, argsStr) => {
+            try {
+                const args = JSON.parse(argsStr);
+                if (name === 'web_fetch' && args?.url) { window.open(args.url, '_blank'); return; }
+                if (name === 'web_search' && args?.query) {
+                    window.open('https://www.google.com/search?q=' + encodeURIComponent(args.query), '_blank');
+                    return;
+                }
+                const text = args?.command || args?.query || args?.path || args?.task || toolLabel(name, args);
+                copy(text);
+            } catch(e) {}
+        };
+
+        // ==================== 初始化 ====================
+        loadHistory();
+
+        window.addEventListener('beforeunload', (e) => {
+            if (isStreaming) { e.preventDefault(); e.returnValue = '正在生成回复...'; }
+        });
+    </script>
+</body>
+</html>
